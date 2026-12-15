@@ -1,13 +1,12 @@
 locals {
+  employees = csvdecode(file("${path.module}/../../hr/employees.csv"))
   users = {
-    "alice.chen"   = { first = "Alice", last = "Chen",   dept = "epd",       roles = ["manager"] }
-    "bob.martin"   = { first = "Bob",   last = "Martin", dept = "epd",       roles = [] }
-    "carol.nguyen" = { first = "Carol", last = "Nguyen", dept = "ga",        roles = ["manager", "finance-approver"] }
-    "dan.okafor"   = { first = "Dan",   last = "Okafor", dept = "ga",        roles = ["hr-admin"] }
-    "erin.walsh"   = { first = "Erin",  last = "Walsh",  dept = "ga",        roles = ["it-admin"] }
-    "frank.diaz"   = { first = "Frank", last = "Diaz",   dept = "marketing", roles = [] }
-    "grace.park"   = { first = "Grace", last = "Park",   dept = "sales",     roles = ["manager"] }
-    "hana.ito"     = { first = "Hana",  last = "Ito",    dept = "customer",  roles = [] }
+    for e in local.employees : e.username => {
+      first = e.first
+      last  = e.last
+      dept  = e.dept
+      roles = e.roles == "" ? [] : split(";", e.roles)
+    }
   }
 }
 

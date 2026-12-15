@@ -1,0 +1,51 @@
+username,first,last,dept,title,manager,roles
+alice.chen,Alice,Chen,epd,VP Engineering,,manager
+bob.martin,Bob,Martin,epd,Software Engineer,alice.chen,
+carol.nguyen,Carol,Nguyen,ga,Controller,,manager;finance-approver
+dan.okafor,Dan,Okafor,ga,HR Generalist,carol.nguyen,hr-admin
+erin.walsh,Erin,Walsh,ga,IT Administrator,carol.nguyen,it-admin
+frank.diaz,Frank,Diaz,marketing,Marketing Specialist,leah.morgan,
+grace.park,Grace,Park,sales,Sales Director,,manager
+hana.ito,Hana,Ito,customer,Support Specialist,omar.haddad,
+kevin.brooks,Kevin,Brooks,epd,Engineering Manager,alice.chen,manager
+priya.shah,Priya,Shah,epd,Product Manager,alice.chen,
+liam.foster,Liam,Foster,epd,Senior Software Engineer,kevin.brooks,
+maya.singh,Maya,Singh,epd,Software Engineer,kevin.brooks,
+noah.kim,Noah,Kim,epd,Software Engineer,kevin.brooks,
+olivia.reyes,Olivia,Reyes,epd,QA Engineer,kevin.brooks,
+ethan.wright,Ethan,Wright,epd,DevOps Engineer,kevin.brooks,
+sofia.rossi,Sofia,Rossi,epd,Engineering Manager,alice.chen,manager
+lucas.meyer,Lucas,Meyer,epd,Senior Software Engineer,sofia.rossi,
+ava.thompson,Ava,Thompson,epd,Software Engineer,sofia.rossi,
+mateo.garcia,Mateo,Garcia,epd,Software Engineer,sofia.rossi,
+zoe.campbell,Zoe,Campbell,epd,Data Engineer,sofia.rossi,
+jamal.wilson,Jamal,Wilson,epd,Security Engineer,sofia.rossi,
+nina.kowalski,Nina,Kowalski,epd,Product Designer,priya.shah,
+ryan.obrien,Ryan,OBrien,epd,Product Designer,priya.shah,
+isla.fraser,Isla,Fraser,epd,Technical Writer,priya.shah,
+leah.morgan,Leah,Morgan,marketing,Head of Marketing,,manager
+owen.bennett,Owen,Bennett,marketing,Content Marketer,leah.morgan,
+chloe.dubois,Chloe,Dubois,marketing,Demand Gen Manager,leah.morgan,
+arjun.mehta,Arjun,Mehta,marketing,Marketing Analyst,leah.morgan,
+emma.larsen,Emma,Larsen,marketing,Brand Designer,leah.morgan,
+marcus.hill,Marcus,Hill,sales,Sales Manager,grace.park,manager
+julia.santos,Julia,Santos,sales,Account Executive,marcus.hill,
+tyler.reed,Tyler,Reed,sales,Account Executive,marcus.hill,
+amara.eze,Amara,Eze,sales,Account Executive,marcus.hill,
+daniel.cho,Daniel,Cho,sales,Sales Development Rep,marcus.hill,
+lily.evans,Lily,Evans,sales,Sales Development Rep,marcus.hill,
+samuel.green,Samuel,Green,sales,Solutions Engineer,grace.park,
+rachel.adams,Rachel,Adams,sales,Sales Operations Analyst,grace.park,
+victor.lopez,Victor,Lopez,sales,Account Executive,grace.park,
+omar.haddad,Omar,Haddad,customer,Head of Customer,,manager
+grace.lin,Grace,Lin,customer,Customer Success Manager,omar.haddad,
+henry.clarke,Henry,Clarke,customer,Customer Success Manager,omar.haddad,
+fatima.ali,Fatima,Ali,customer,Support Specialist,omar.haddad,
+jack.murphy,Jack,Murphy,customer,Support Specialist,omar.haddad,
+mia.tanaka,Mia,Tanaka,customer,Support Engineer,omar.haddad,
+noel.byrne,Noel,Byrne,customer,Onboarding Specialist,omar.haddad,
+sara.berg,Sara,Berg,customer,Support Team Lead,omar.haddad,
+thomas.wood,Thomas,Wood,ga,CFO,,manager;finance-approver
+helen.price,Helen,Price,ga,Accountant,carol.nguyen,
+paul.ng,Paul,Ng,ga,HR Manager,thomas.wood,manager;hr-admin
+ruth.cole,Ruth,Cole,ga,IT Support Specialist,erin.walsh,it-admin
