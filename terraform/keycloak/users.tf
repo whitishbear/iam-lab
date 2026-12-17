@@ -1,3 +1,16 @@
+variable "northwind_initial_password" {
+  description = "Shared starting password for every Northwind user. Users must change it at first sign-in."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "northwind_initial_password_version" {
+  description = "Bump this to push a new starting password to every existing user."
+  type        = number
+  default     = 1
+}
+
 locals {
   employees = csvdecode(file("${path.module}/../../hr/employees.csv"))
   users = {
@@ -19,6 +32,12 @@ resource "keycloak_user" "staff" {
   first_name       = each.value.first
   last_name        = each.value.last
   required_actions = ["UPDATE_PASSWORD"]
+
+  initial_password {
+    value_wo         = var.northwind_initial_password
+    value_wo_version = var.northwind_initial_password_version
+    temporary        = true
+  }
 }
 
 resource "keycloak_user_groups" "staff" {
