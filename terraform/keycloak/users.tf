@@ -38,6 +38,12 @@ resource "keycloak_user" "staff" {
     value_wo_version = var.northwind_initial_password_version
     temporary        = true
   }
+
+  # Keycloak clears UPDATE_PASSWORD once a user sets their own password.
+  # Don't let Terraform add it back on every apply.
+  lifecycle {
+    ignore_changes = [required_actions]
+  }
 }
 
 resource "keycloak_user_groups" "staff" {
