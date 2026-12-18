@@ -6,14 +6,14 @@ Write-ups: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 
 "Northwind" is a fictional company. Every user, group, and app in this lab is synthetic test data.
 
-> Status: lab core is running. Keycloak is live at `https://sso.gilbertobi.com` with the `northwind` realm managed by Terraform. Okta and Entra ID come next. See the [roadmap](#roadmap).
+> Status: lab core is running. Keycloak is live at `https://sso.gilbertobi.com` with the `northwind` realm managed by Terraform, and Okta and Entra ID are managed by Terraform too. See the [roadmap](#roadmap).
 
 ## What this lab powers
 
 | # | Project | What it shows | Protocols / standards |
 |---|---------|---------------|-----------------------|
 | 1 | Joiner, mover, leaver with a custom SCIM server | HR-driven lifecycle with my own SCIM 2.0 service as the provisioning target | SCIM 2.0 |
-| 2 | One app, three protocols | A single app signing in through SAML and OIDC across Keycloak, Okta, and Entra ID | SAML 2.0, OIDC |
+| 2 | One app, three protocols | A single app signing in through SAML and OIDC across Keycloak, Okta, and Entra ID, then calling an API with OAuth | SAML 2.0, OIDC, OAuth 2.0 |
 | 3 | OAuth attack and defend | Common OAuth/OIDC flaws (redirect URI abuse, missing PKCE, token leakage, mix-up) exploited, then fixed | OAuth 2.0, OIDC, PKCE |
 | 4 | Zero trust API gateway | Token validation, scopes, and policy decisions at the edge | OAuth 2.0, JWT, policy as code |
 | 5 | Access review bot | Periodic certification of who has access to what, with evidence | Governance, reporting |
@@ -41,8 +41,8 @@ Build order: 3, 2, 1, 4, 5, 6.
   --------------------------------------------------
 
   Terraform  ---> Keycloak realm "northwind"   (built)
-             ---> Okta Integrator Free         (planned)
-             ---> Entra ID Free                (planned)
+             ---> Okta Integrator Free         (built: 5 pilot users)
+             ---> Entra ID Free                (built: 5 pilot users)
 ```
 
 - **Keycloak** is the self-hosted IdP and the place to break things safely.
@@ -57,7 +57,7 @@ Build order: 3, 2, 1, 4, 5, 6.
 | Local IdP | Keycloak 26.6.3 (`quay.io/keycloak/keycloak`) | Production mode (`start`), HTTP inside the stack, TLS ends at Cloudflare. Bound to `127.0.0.1:8080` |
 | Database | Postgres 17 | Keycloak storage, with a healthcheck Keycloak waits on |
 | Ingress | Cloudflare Tunnel (`cloudflared`) | Remotely managed tunnel `northwind-lab`, token in `.env` |
-| IaC | Terraform 1.17.3 | `keycloak/keycloak` provider 5.11 (pinned in `.terraform.lock.hcl`). `okta/okta` and `hashicorp/azuread` planned |
+| IaC | Terraform 1.17.3 | `keycloak/keycloak` 5.11, `okta/okta` 7.1, `hashicorp/azuread` 3.10. Each folder pins its providers in `.terraform.lock.hcl` |
 | Identities | `hr/employees.csv` | 50 synthetic employees, the single source for users, departments and roles |
 | Test mail | Cloudflare Email Routing | Every user is `<username>@gilbertobi.com`, caught by a catch-all |
 
@@ -66,7 +66,8 @@ Build order: 3, 2, 1, 4, 5, 6.
 | Subdomain | Service | Status |
 |-----------|---------|--------|
 | `sso.gilbertobi.com` | Keycloak | Live |
-| `app.gilbertobi.com` | Demo relying party (projects 2 and 3) | Planned |
+| `app.gilbertobi.com` | OAuth playground (project 3) | Planned |
+| `portal.gilbertobi.com` | One app, three protocols (project 2) | Planned |
 | `scim.gilbertobi.com` | Custom SCIM server (project 1) | Planned |
 | `api.gilbertobi.com` | Zero trust gateway (project 4) | Planned |
 
@@ -85,6 +86,8 @@ Terraform in `terraform/keycloak/` creates:
   - `playground-vulnerable`: a public client, misconfigured on purpose (implicit flow, password grant, no PKCE, wildcard redirect URIs, any web origin). It is **off by default** and is turned on only while recording a demo with `-var playground_vulnerable_enabled=true`.
   - `playground-hardened`: the same app configured per the OAuth 2.0 Security BCP (RFC 9700). Confidential client, authorization code flow only, PKCE `S256`, exact redirect URIs, 5-minute access tokens. Read its secret with `terraform output -raw playground_hardened_client_secret`.
 
+- **One App clients** (project 2), for the demo app at `portal.gilbertobi.com` and `http://localhost:3001`: `one-app-oidc` (confidential, PKCE `S256`, flat `groups` and `roles` claims) and a SAML client with entity ID `https://portal.gilbertobi.com/saml/keycloak` (signed response and assertion, NameID = email, `groups` and `roles` attributes). `terraform output -raw one_app_env` prints the app's settings.
+
 To hire, move or remove someone, edit the CSV and run `terraform apply`. The CSV columns are `username,first,last,dept,title,manager,roles`.
 
 ### First sign-in
@@ -92,6 +95,34 @@ To hire, move or remove someone, edit the CSV and run `terraform apply`. The CSV
 Every user starts with the same temporary password, taken from `TF_VAR_northwind_initial_password` in `.env`. Terraform sends it as a write-only value, so it never lands in state. Users must change it at first sign-in. To push a new starting password to every existing user, change the value and bump `northwind_initial_password_version`.
 
 Set-password email links, sent through Brevo SMTP, are planned for project 1 and will replace the shared starting password.
+
+## Okta and Entra ID
+
+`terraform/okta` and `terraform/entra` copy a small slice of Northwind to the cloud IdPs: the people listed in `hr/cloud-pilot.txt` (5 users), with names, departments and roles from `hr/employees.csv`.
+
+| | Okta Integrator Free | Entra ID Free |
+|---|---|---|
+| Users | 5 pilot users, login `<username>@gilbertobi.com` | 5 pilot users, UPN `<username>@gilbertobi.com` |
+| Departments | Groups `nw-dept-<key>` | Security groups `Northwind <name>` |
+| Roles | Groups `nw-role-<role>` (Okta has no roles) | App roles on each app, assigned per user (group assignment needs P1) |
+| Project 2 apps | OIDC web app + SAML app, both assigned to `nw-role-employee` | OIDC app (with Graph `User.Read`, admin consented) + SAML enterprise app, assignment required |
+
+Pilot users start with the same temporary password as Keycloak users (`TF_VAR_northwind_initial_password`) and must change it at first sign-in. Unlike Keycloak, the Okta and Azure AD providers have no write-only password argument, so that temporary password is stored in the local Terraform state.
+
+Credentials, all in `.env`:
+
+- **Okta**: `OKTA_ORG_NAME`, `OKTA_BASE_URL`, `OKTA_API_TOKEN` (Security > API > Tokens).
+- **Entra ID**: an app registration `terraform` with the Microsoft Graph application permissions listed in `terraform/entra/providers.tf` and admin consent; `ARM_TENANT_ID`, `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`.
+
+```powershell
+.\scripts\load-env.ps1
+terraform -chdir=terraform/okta init
+terraform -chdir=terraform/okta apply
+terraform -chdir=terraform/entra init
+terraform -chdir=terraform/entra apply
+```
+
+Entra's SAML signing certificate is created by Terraform and then made active by `scripts/entra-activate-saml-cert.ps1`, which Terraform runs for you.
 
 ## Repository layout
 
@@ -102,18 +133,22 @@ iam-lab/
 ├── compose.yaml              # Postgres, Keycloak, cloudflared (profile "tunnel")
 ├── .env.example              # Placeholders only
 ├── hr/
-│   └── employees.csv         # Synthetic HR feed: 50 Northwind employees
+│   ├── employees.csv         # Synthetic HR feed: 50 Northwind employees
+│   └── cloud-pilot.txt       # The 5 of them copied to Okta and Entra ID
 ├── postgres/
 │   └── init/                 # DB init scripts (empty for now)
 ├── scripts/
-│   └── load-env.ps1          # Loads .env into the PowerShell session for Terraform
+│   ├── load-env.ps1          # Loads .env into the PowerShell session for Terraform
+│   └── entra-activate-saml-cert.ps1  # Run by terraform/entra
 └── terraform/
-    └── keycloak/             # Realm, roles, groups, users, OAuth playground clients
+    ├── keycloak/             # Realm, roles, groups, users, project 2 and 3 clients
+    ├── okta/                 # Pilot users, groups, project 2 apps
+    └── entra/                # Pilot users, groups, project 2 apps
 ```
 
 ## Getting started
 
-Prerequisites: Windows PowerShell, Docker Desktop, Terraform 1.17 or later, and a Cloudflare account with a domain. Okta and Entra ID are only needed once their Terraform is added.
+Prerequisites: Windows PowerShell, Docker Desktop, Terraform 1.17 or later, and a Cloudflare account with a domain. Okta and Entra ID are optional: see [Okta and Entra ID](#okta-and-entra-id).
 
 ```powershell
 git clone https://github.com/whitishbear/iam-lab.git
@@ -149,7 +184,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 - No paid licences. Features that need Entra ID P1/P2 (Conditional Access, access reviews, sign-in activity) are documented as gaps or rebuilt in open source, never bought.
 - No cloud compute running 24/7. The stack runs on my machine and stops when I stop it.
 - Any cloud trial credit used for a project gets a budget alert and a teardown script before first use.
-- Known free-tier limits are respected. For example, Okta Integrator Free allows 10 active users, so only a 10-person subset of the 50 Northwind employees will be pushed to Okta.
+- Known free-tier limits are respected. For example, Okta Integrator Free allows 10 active users, so only the 5 people in `hr/cloud-pilot.txt` are copied to Okta (and to Entra ID, to keep both the same).
 
 ## Secrets policy
 
@@ -164,9 +199,9 @@ This lab is designed to run for **$0/month** apart from the domain.
 ## Roadmap
 
 - [x] **Lab**: Compose stack (Postgres 17, Keycloak 26.6.3), Cloudflare Tunnel on `sso.gilbertobi.com`, `northwind` realm in Terraform with 50 users from an HR CSV
-- [ ] Okta and Entra baseline in Terraform (Northwind groups, test users, one OIDC app each)
-- [ ] Project 3: OAuth attack and defend (Keycloak clients done, demo app next)
-- [ ] Project 2: One app, three protocols
+- [x] Okta and Entra baseline in Terraform (pilot users, department groups, roles)
+- [x] Project 3: OAuth attack and defend ([oauth-playground](https://github.com/whitishbear/oauth-playground))
+- [x] Project 2: One app, three protocols ([one-app-three-protocols](https://github.com/whitishbear/one-app-three-protocols))
 - [ ] Project 1: JML with a custom SCIM server
 - [ ] Project 4: Zero trust API gateway
 - [ ] Project 5: Access review bot
