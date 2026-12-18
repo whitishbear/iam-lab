@@ -1,0 +1,8 @@
+# Northwind users copied to the cloud IdPs (Okta and Entra ID).
+# Okta Integrator Free allows 10 active users, admins included, so keep this short.
+# One username per line, from hr/employees.csv.
+alice.chen
+bob.martin
+carol.nguyen
+dan.okafor
+erin.walsh
