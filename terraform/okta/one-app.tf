@@ -106,7 +106,7 @@ output "one_app_env" {
     OKTA_OIDC_ISSUER=https://${var.okta_org_name}.${var.okta_base_url}
     OKTA_OIDC_CLIENT_ID=${okta_app_oauth.one_app.client_id}
     OKTA_OIDC_CLIENT_SECRET=${okta_app_oauth.one_app.client_secret}
-    OKTA_SAML_METADATA_URL=${okta_app_saml.one_app.metadata_url}
+    OKTA_SAML_METADATA_URL=https://${var.okta_org_name}.${var.okta_base_url}/app/${okta_app_saml.one_app.entity_key}/sso/saml/metadata
     OKTA_SAML_ENTITY_ID=${local.one_app_saml_entity_id}
   EOT
 }
