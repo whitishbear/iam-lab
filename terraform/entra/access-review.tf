@@ -44,9 +44,19 @@ resource "azuread_app_role_assignment" "access_review" {
   resource_object_id  = data.azuread_service_principal.msgraph.object_id
 }
 
+# 90-day rotation, 100-day lifetime (project 6's long-lived-secret check
+# allows 180 at most; Entra's default is 2 years).
+resource "time_rotating" "access_review_secret" {
+  rotation_days = 90
+}
+
 resource "azuread_application_password" "access_review" {
   application_id = azuread_application.access_review.id
   display_name   = "access-review-bot local .env"
+  end_date       = timeadd(time_rotating.access_review_secret.id, "2400h") # 100 days
+  rotate_when_changed = {
+    rotation = time_rotating.access_review_secret.id
+  }
 }
 
 # Settings for the access-review-bot app's .env:
