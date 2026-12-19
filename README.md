@@ -17,7 +17,7 @@ Write-ups: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 | 3 | OAuth attack and defend | Common OAuth/OIDC flaws (redirect URI abuse, missing PKCE, token leakage, mix-up) exploited, then fixed | OAuth 2.0, OIDC, PKCE |
 | 4 | Zero trust API gateway | A gateway and two APIs where nothing is trusted for its network position: token exchange between services, DPoP-bound tokens for the API that moves money, step-up MFA for large approvals, and OpenFGA for who may approve what | OAuth 2.0 token exchange (RFC 8693), DPoP (RFC 9449), step-up (RFC 9470), OpenFGA, Cedar |
 | 5 | Access review bot | Periodic certification of who has access to what across Keycloak, Okta and Entra ID: risk findings, manager then owner sign-off, revokes applied and verified, a hash-chained audit trail | Access governance, OIDC, Keycloak admin and event APIs, Okta API, Microsoft Graph |
-| 6 | Non-human identity (NHI) monitoring | Continuous monitoring of service accounts, client credentials, and API keys | OAuth client credentials, secrets hygiene |
+| 6 | Non-human identity (NHI) monitor | Continuous discovery of every machine identity (clients, service accounts, app secrets, API tokens) across Keycloak, Okta and Entra ID, checked against a declared inventory: owners from HR, privilege tiers, secret age, last use, sign-in addresses, secrets on disk and in git history; closed-loop rotation and a kill switch | OAuth client credentials, Keycloak admin and event APIs, Okta API, Microsoft Graph, secrets hygiene |
 
 Each project lives in its own repository and depends on this one.
 
@@ -92,9 +92,11 @@ Terraform in `terraform/keycloak/` creates:
 
 - **Zero trust gateway clients** (project 4), for the gateway at `expenses.gilbertobi.com` and `http://localhost:3004`: `expenses-gateway` (confidential, PKCE `S256`, signs users in through the `browser-step-up` flow), `expenses-api` (token exchange enabled), `payments-api` (audience only, no sign-in) and `finance-batch` (client credentials, DPoP required). Client scopes `expenses`, `payments.write` and `payments.read` each put one API in the token audience. The `browser-step-up` flow gives `acr=silver` for a password and `acr=gold` for password plus a one-time code (gold lasts 5 minutes); users set up an authenticator app the first time gold is asked for. `terraform output -raw zero_trust_env` prints the settings for [zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway).
 
-- **Sign-in and admin events** (project 5): Keycloak records every sign-in (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, and `CLIENT_LOGIN` for machine clients) and every admin change with its details, kept for 400 days. Entra ID Free has no last sign-in date and no access reviews, so this is the evidence the access review bot uses instead: when each person last signed in, and who granted a role by hand.
+- **Sign-in and admin events** (project 5): Keycloak records every sign-in (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, and `CLIENT_LOGIN` / `CLIENT_LOGIN_ERROR` for machine clients) and every admin change with its details, kept for 400 days. Entra ID Free has no last sign-in date and no access reviews, so this is the evidence the access review bot uses instead: when each person last signed in, and who granted a role by hand.
 
 - **Access review clients** (project 5): `access-review`, where managers and role owners sign in (confidential, PKCE `S256`, no admin rights), and `access-review-bot`, a machine client with only `view-users`, `view-events` and `manage-users`. `terraform output -raw access_review_env` prints the settings for [access-review-bot](https://github.com/whitishbear/access-review-bot). In Entra ID, `terraform/entra/access-review.tf` adds a read-only app registration (`User.Read.All`, `Application.Read.All`); `terraform output -raw access_review_entra_env` prints its settings.
+
+- **NHI monitor clients** (project 6): `nhi-monitor`, a machine client with `view-clients`, `view-users` and `view-events` that discovers every client and service account and watches machine sign-ins, and `nhi-rotator` (`manage-clients`), used only from the monitor's CLI to rotate a secret or disable a client. In Keycloak 26.6, `view-clients` returns every client secret in clear text, so the "read-only" monitor is itself a crown-jewel identity: it is declared as such, rotated every 30 days and watched like the others. The realm also records `CLIENT_LOGIN_ERROR` (a wrong or old client secret). `terraform output -raw nhi_monitor_env` and `nhi_rotator_env` print the settings for [nhi-monitor](https://github.com/whitishbear/nhi-monitor). In Entra ID, `terraform/entra/nhi-monitor.tf` adds a read-only app registration (`Application.Read.All`) whose secret Terraform replaces every 90 days.
 
 - **JML sync client** (project 1): `jml-sync`, a machine client (client credentials) with only `view-users` and `manage-users` on the realm. Its tokens carry `aud=https://scim.gilbertobi.com` and `scope=scim` (client scope `scim`). `terraform output -raw jml_env` prints the settings for [jml-scim](https://github.com/whitishbear/jml-scim).
 
@@ -130,6 +132,7 @@ Users created before project 1 keep the shared temporary password they were give
 | Roles | Groups `nw-role-<role>` (Okta has no roles) | App roles on each app, assigned per user (group assignment needs P1) |
 | Project 2 apps | OIDC web app + SAML app, both assigned to `nw-role-employee` | OIDC app (with Graph `User.Read`, admin consented) + SAML enterprise app, assignment required |
 | Project 5 | Read with an API token | Read-only app registration `access-review-bot (Northwind lab)` |
+| Project 6 | Read with an API token (Okta API tokens can't be scoped: the monitor flags its own) | Read-only app registration `nhi-monitor (Northwind lab)` |
 
 Pilot users start with a shared temporary password (`TF_VAR_northwind_initial_password`) and must change it at first sign-in. Unlike Keycloak, the Okta and Azure AD providers have no write-only password argument, so that temporary password is stored in the local Terraform state.
 
@@ -165,9 +168,9 @@ iam-lab/
 │   ├── load-env.ps1          # Loads .env into the PowerShell session for Terraform
 │   └── entra-activate-saml-cert.ps1  # Run by terraform/entra
 └── terraform/
-    ├── keycloak/             # Realm, events, mail, user profile, roles, groups, users, project 1-5 clients and flows
+    ├── keycloak/             # Realm, events, mail, user profile, roles, groups, users, project 1-6 clients and flows
     ├── okta/                 # Pilot users, groups, project 2 apps
-    └── entra/                # Pilot users, groups, project 2 apps, project 5 read-only app
+    └── entra/                # Pilot users, groups, project 2 apps, project 5 and 6 read-only apps
 ```
 
 ## Getting started
@@ -217,7 +220,8 @@ This lab is designed to run for **$0/month** apart from the domain.
 - No tenant URLs, org IDs, or tenant IDs are committed. They are supplied through environment variables.
 - Terraform state stays local and git-ignored for now.
 - API tokens are scoped to the minimum needed and rotated after each project milestone.
-- Secret scanning: GitHub secret scanning and push protection are on. A `gitleaks` pre-commit hook is planned.
+- Secret scanning: GitHub secret scanning and push protection are on. The NHI monitor (project 6) also scans every local repo, including its git history and untracked files, for exact copies of the lab's real secrets.
+- Every machine credential has an owner and a declared home in the NHI monitor's inventory; a copy anywhere else is a finding.
 - If a secret is ever committed, it is revoked first, then removed from history.
 
 ## Roadmap
@@ -229,7 +233,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 - [x] Project 1: JML with a custom SCIM server ([jml-scim](https://github.com/whitishbear/jml-scim))
 - [x] Project 4: Zero trust API gateway ([zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway))
 - [x] Project 5: Access review bot ([access-review-bot](https://github.com/whitishbear/access-review-bot))
-- [ ] Project 6: NHI monitoring
+- [x] Project 6: NHI monitor ([nhi-monitor](https://github.com/whitishbear/nhi-monitor))
 - [ ] Write-ups for each project on my blog: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 
 ## License
