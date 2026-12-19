@@ -15,7 +15,7 @@ Write-ups: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 | 1 | Joiner, mover, leaver with a custom SCIM server | HR-driven lifecycle with my own SCIM 2.0 service as the provisioning target | SCIM 2.0 |
 | 2 | One app, three protocols | A single app signing in through SAML and OIDC across Keycloak, Okta, and Entra ID, then calling an API with OAuth | SAML 2.0, OIDC, OAuth 2.0 |
 | 3 | OAuth attack and defend | Common OAuth/OIDC flaws (redirect URI abuse, missing PKCE, token leakage, mix-up) exploited, then fixed | OAuth 2.0, OIDC, PKCE |
-| 4 | Zero trust API gateway | Token validation, scopes, and policy decisions at the edge | OAuth 2.0, JWT, policy as code |
+| 4 | Zero trust API gateway | A gateway and two APIs where nothing is trusted for its network position: token exchange between services, DPoP-bound tokens for the API that moves money, step-up MFA for large approvals, and OpenFGA for who may approve what | OAuth 2.0 token exchange (RFC 8693), DPoP (RFC 9449), step-up (RFC 9470), OpenFGA, Cedar |
 | 5 | Access review bot | Periodic certification of who has access to what, with evidence | Governance, reporting |
 | 6 | Non-human identity (NHI) monitoring | Continuous monitoring of service accounts, client credentials, and API keys | OAuth client credentials, secrets hygiene |
 
@@ -70,7 +70,7 @@ Build order: 3, 2, 1, 4, 5, 6.
 | `app.gilbertobi.com` | OAuth playground (project 3) | Planned |
 | `portal.gilbertobi.com` | One app, three protocols (project 2) | Planned |
 | `scim.gilbertobi.com` | Custom SCIM server (project 1) | Optional, for Okta and Entra ID provisioning |
-| `api.gilbertobi.com` | Zero trust gateway (project 4) | Planned |
+| `expenses.gilbertobi.com` | Zero trust gateway (project 4) | Planned |
 
 Subdomains are added only when the project that needs them is built.
 
@@ -88,6 +88,8 @@ Terraform in `terraform/keycloak/` creates:
   - `playground-hardened`: the same app configured per the OAuth 2.0 Security BCP (RFC 9700). Confidential client, authorization code flow only, PKCE `S256`, exact redirect URIs, 5-minute access tokens. Read its secret with `terraform output -raw playground_hardened_client_secret`.
 
 - **One App clients** (project 2), for the demo app at `portal.gilbertobi.com` and `http://localhost:3001`: `one-app-oidc` (confidential, PKCE `S256`, flat `groups` and `roles` claims) and a SAML client with entity ID `https://portal.gilbertobi.com/saml/keycloak` (signed response and assertion, NameID = email, `groups` and `roles` attributes). `terraform output -raw one_app_env` prints the app's settings.
+
+- **Zero trust gateway clients** (project 4), for the gateway at `expenses.gilbertobi.com` and `http://localhost:3004`: `expenses-gateway` (confidential, PKCE `S256`, signs users in through the `browser-step-up` flow), `expenses-api` (token exchange enabled), `payments-api` (audience only, no sign-in) and `finance-batch` (client credentials, DPoP required). Client scopes `expenses`, `payments.write` and `payments.read` each put one API in the token audience. The `browser-step-up` flow gives `acr=silver` for a password and `acr=gold` for password plus a one-time code (gold lasts 5 minutes); users set up an authenticator app the first time gold is asked for. `terraform output -raw zero_trust_env` prints the settings for [zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway).
 
 - **JML sync client** (project 1): `jml-sync`, a machine client (client credentials) with only `view-users` and `manage-users` on the realm. Its tokens carry `aud=https://scim.gilbertobi.com` and `scope=scim` (client scope `scim`). `terraform output -raw jml_env` prints the settings for [jml-scim](https://github.com/whitishbear/jml-scim).
 
@@ -157,7 +159,7 @@ iam-lab/
 │   ├── load-env.ps1          # Loads .env into the PowerShell session for Terraform
 │   └── entra-activate-saml-cert.ps1  # Run by terraform/entra
 └── terraform/
-    ├── keycloak/             # Realm, mail, user profile, roles, groups, users, project 1-3 clients
+    ├── keycloak/             # Realm, mail, user profile, roles, groups, users, project 1-4 clients and flows
     ├── okta/                 # Pilot users, groups, project 2 apps
     └── entra/                # Pilot users, groups, project 2 apps
 ```
@@ -219,7 +221,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 - [x] Project 3: OAuth attack and defend ([oauth-playground](https://github.com/whitishbear/oauth-playground))
 - [x] Project 2: One app, three protocols ([one-app-three-protocols](https://github.com/whitishbear/one-app-three-protocols))
 - [x] Project 1: JML with a custom SCIM server ([jml-scim](https://github.com/whitishbear/jml-scim))
-- [ ] Project 4: Zero trust API gateway
+- [x] Project 4: Zero trust API gateway ([zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway))
 - [ ] Project 5: Access review bot
 - [ ] Project 6: NHI monitoring
 - [ ] Write-ups for each project on my blog: [gilbertobi.com/blog](https://gilbertobi.com/blog)
