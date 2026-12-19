@@ -22,8 +22,8 @@ locals {
 
 # --- Evidence: sign-in and admin events -------------------------------------
 # Kept for 400 days, so a quarterly review can always look back 90 days and a
-# yearly audit can see a full year. CLIENT_LOGIN (machine sign-ins) is kept for
-# project 6.
+# yearly audit can see a full year. CLIENT_LOGIN (machine sign-ins) and
+# CLIENT_LOGIN_ERROR (a wrong or old client secret) are for project 6.
 
 resource "keycloak_realm_events" "northwind" {
   realm_id = keycloak_realm.northwind.id
@@ -34,6 +34,7 @@ resource "keycloak_realm_events" "northwind" {
     "LOGIN",
     "LOGIN_ERROR",
     "CLIENT_LOGIN",
+    "CLIENT_LOGIN_ERROR", # project 6: old or stolen secrets being tried
     "LOGOUT",
   ]
 
