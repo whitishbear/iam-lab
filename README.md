@@ -16,7 +16,7 @@ Write-ups: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 | 2 | One app, three protocols | A single app signing in through SAML and OIDC across Keycloak, Okta, and Entra ID, then calling an API with OAuth | SAML 2.0, OIDC, OAuth 2.0 |
 | 3 | OAuth attack and defend | Common OAuth/OIDC flaws (redirect URI abuse, missing PKCE, token leakage, mix-up) exploited, then fixed | OAuth 2.0, OIDC, PKCE |
 | 4 | Zero trust API gateway | A gateway and two APIs where nothing is trusted for its network position: token exchange between services, DPoP-bound tokens for the API that moves money, step-up MFA for large approvals, and OpenFGA for who may approve what | OAuth 2.0 token exchange (RFC 8693), DPoP (RFC 9449), step-up (RFC 9470), OpenFGA, Cedar |
-| 5 | Access review bot | Periodic certification of who has access to what, with evidence | Governance, reporting |
+| 5 | Access review bot | Periodic certification of who has access to what across Keycloak, Okta and Entra ID: risk findings, manager then owner sign-off, revokes applied and verified, a hash-chained audit trail | Access governance, OIDC, Keycloak admin and event APIs, Okta API, Microsoft Graph |
 | 6 | Non-human identity (NHI) monitoring | Continuous monitoring of service accounts, client credentials, and API keys | OAuth client credentials, secrets hygiene |
 
 Each project lives in its own repository and depends on this one.
@@ -71,6 +71,7 @@ Build order: 3, 2, 1, 4, 5, 6.
 | `portal.gilbertobi.com` | One app, three protocols (project 2) | Planned |
 | `scim.gilbertobi.com` | Custom SCIM server (project 1) | Optional, for Okta and Entra ID provisioning |
 | `expenses.gilbertobi.com` | Zero trust gateway (project 4) | Planned |
+| `review.gilbertobi.com` | Access review bot (project 5) | Optional |
 
 Subdomains are added only when the project that needs them is built.
 
@@ -90,6 +91,10 @@ Terraform in `terraform/keycloak/` creates:
 - **One App clients** (project 2), for the demo app at `portal.gilbertobi.com` and `http://localhost:3001`: `one-app-oidc` (confidential, PKCE `S256`, flat `groups` and `roles` claims) and a SAML client with entity ID `https://portal.gilbertobi.com/saml/keycloak` (signed response and assertion, NameID = email, `groups` and `roles` attributes). `terraform output -raw one_app_env` prints the app's settings.
 
 - **Zero trust gateway clients** (project 4), for the gateway at `expenses.gilbertobi.com` and `http://localhost:3004`: `expenses-gateway` (confidential, PKCE `S256`, signs users in through the `browser-step-up` flow), `expenses-api` (token exchange enabled), `payments-api` (audience only, no sign-in) and `finance-batch` (client credentials, DPoP required). Client scopes `expenses`, `payments.write` and `payments.read` each put one API in the token audience. The `browser-step-up` flow gives `acr=silver` for a password and `acr=gold` for password plus a one-time code (gold lasts 5 minutes); users set up an authenticator app the first time gold is asked for. `terraform output -raw zero_trust_env` prints the settings for [zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway).
+
+- **Sign-in and admin events** (project 5): Keycloak records every sign-in (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, and `CLIENT_LOGIN` for machine clients) and every admin change with its details, kept for 400 days. Entra ID Free has no last sign-in date and no access reviews, so this is the evidence the access review bot uses instead: when each person last signed in, and who granted a role by hand.
+
+- **Access review clients** (project 5): `access-review`, where managers and role owners sign in (confidential, PKCE `S256`, no admin rights), and `access-review-bot`, a machine client with only `view-users`, `view-events` and `manage-users`. `terraform output -raw access_review_env` prints the settings for [access-review-bot](https://github.com/whitishbear/access-review-bot). In Entra ID, `terraform/entra/access-review.tf` adds a read-only app registration (`User.Read.All`, `Application.Read.All`); `terraform output -raw access_review_entra_env` prints its settings.
 
 - **JML sync client** (project 1): `jml-sync`, a machine client (client credentials) with only `view-users` and `manage-users` on the realm. Its tokens carry `aud=https://scim.gilbertobi.com` and `scope=scim` (client scope `scim`). `terraform output -raw jml_env` prints the settings for [jml-scim](https://github.com/whitishbear/jml-scim).
 
@@ -124,6 +129,7 @@ Users created before project 1 keep the shared temporary password they were give
 | Departments | Groups `nw-dept-<key>` | Security groups `Northwind <name>` |
 | Roles | Groups `nw-role-<role>` (Okta has no roles) | App roles on each app, assigned per user (group assignment needs P1) |
 | Project 2 apps | OIDC web app + SAML app, both assigned to `nw-role-employee` | OIDC app (with Graph `User.Read`, admin consented) + SAML enterprise app, assignment required |
+| Project 5 | Read with an API token | Read-only app registration `access-review-bot (Northwind lab)` |
 
 Pilot users start with a shared temporary password (`TF_VAR_northwind_initial_password`) and must change it at first sign-in. Unlike Keycloak, the Okta and Azure AD providers have no write-only password argument, so that temporary password is stored in the local Terraform state.
 
@@ -159,9 +165,9 @@ iam-lab/
 │   ├── load-env.ps1          # Loads .env into the PowerShell session for Terraform
 │   └── entra-activate-saml-cert.ps1  # Run by terraform/entra
 └── terraform/
-    ├── keycloak/             # Realm, mail, user profile, roles, groups, users, project 1-4 clients and flows
+    ├── keycloak/             # Realm, events, mail, user profile, roles, groups, users, project 1-5 clients and flows
     ├── okta/                 # Pilot users, groups, project 2 apps
-    └── entra/                # Pilot users, groups, project 2 apps
+    └── entra/                # Pilot users, groups, project 2 apps, project 5 read-only app
 ```
 
 ## Getting started
@@ -222,7 +228,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 - [x] Project 2: One app, three protocols ([one-app-three-protocols](https://github.com/whitishbear/one-app-three-protocols))
 - [x] Project 1: JML with a custom SCIM server ([jml-scim](https://github.com/whitishbear/jml-scim))
 - [x] Project 4: Zero trust API gateway ([zero-trust-gateway](https://github.com/whitishbear/zero-trust-gateway))
-- [ ] Project 5: Access review bot
+- [x] Project 5: Access review bot ([access-review-bot](https://github.com/whitishbear/access-review-bot))
 - [ ] Project 6: NHI monitoring
 - [ ] Write-ups for each project on my blog: [gilbertobi.com/blog](https://gilbertobi.com/blog)
 
