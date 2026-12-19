@@ -34,11 +34,12 @@ locals {
 
   users = {
     for u in local.pilot : u => {
-      first = local.employees[u].first
-      last  = local.employees[u].last
-      dept  = local.employees[u].dept
-      title = local.employees[u].title
-      roles = distinct(concat(["employee"], local.employees[u].roles == "" ? [] : split(";", local.employees[u].roles)))
+      first  = local.employees[u].first
+      last   = local.employees[u].last
+      dept   = local.employees[u].dept
+      title  = local.employees[u].title
+      active = local.employees[u].status != "leaver"
+      roles  = distinct(concat(["employee"], local.employees[u].roles == "" ? [] : split(";", local.employees[u].roles)))
     }
   }
 }
@@ -52,6 +53,8 @@ resource "azuread_user" "pilot" {
   surname             = each.value.last
   department          = local.departments[each.value.dept]
   job_title           = each.value.title
+  # Leavers in hr/employees.csv are blocked from sign-in, account kept.
+  account_enabled = each.value.active
 
   # The azuread provider has no write-only password argument, so this
   # temporary password sits in the local state file (never committed).
