@@ -59,6 +59,7 @@ Build order: 3, 2, 1, 4, 5, 6.
 | Ingress | Cloudflare Tunnel (`cloudflared`) | Remotely managed tunnel `northwind-lab`, token in `.env` |
 | IaC | Terraform 1.17.3 | `keycloak/keycloak` 5.11, `okta/okta` 7.1, `hashicorp/azuread` 3.10. Each folder pins its providers in `.terraform.lock.hcl` |
 | Identities | `hr/employees.csv` | 50 synthetic employees, the single source for users, departments and roles |
+| Outbound mail | Brevo free SMTP relay | Keycloak's welcome (set-password) emails. 300 emails a day |
 | Test mail | Cloudflare Email Routing | Every user is `<username>@gilbertobi.com`, caught by a catch-all |
 
 ### Subdomains
@@ -68,7 +69,7 @@ Build order: 3, 2, 1, 4, 5, 6.
 | `sso.gilbertobi.com` | Keycloak | Live |
 | `app.gilbertobi.com` | OAuth playground (project 3) | Planned |
 | `portal.gilbertobi.com` | One app, three protocols (project 2) | Planned |
-| `scim.gilbertobi.com` | Custom SCIM server (project 1) | Planned |
+| `scim.gilbertobi.com` | Custom SCIM server (project 1) | Optional, for Okta and Entra ID provisioning |
 | `api.gilbertobi.com` | Zero trust gateway (project 4) | Planned |
 
 Subdomains are added only when the project that needs them is built.
@@ -77,24 +78,39 @@ Subdomains are added only when the project that needs them is built.
 
 Terraform in `terraform/keycloak/` creates:
 
-- **Realm** `northwind`: login with email allowed, duplicate emails blocked, password reset allowed.
+- **Realm** `northwind`: login with email allowed, duplicate emails blocked, password reset allowed. Outbound mail through Brevo (see [Welcome emails](#welcome-emails)).
 - **Brute-force protection**: an account locks after 5 failed sign-ins. The wait starts at 60 seconds, grows with each failure up to 15 minutes, and the failure count resets after 12 hours. Lockouts are never permanent.
 - **Realm roles**: `employee`, `manager`, `hr-admin`, `it-admin`, `finance-approver`.
 - **Groups** (one per department): EPD, Marketing, Customer Team, G&A, Sales. Every group grants `employee`.
-- **Users**: one per row of `hr/employees.csv` (50 people). Each user joins their department group and gets any extra roles from the `roles` column (separated by `;`).
+- **Users**: one per row of `hr/employees.csv` (50 people). Each active user joins their department group and gets any extra roles from the `roles` column (separated by `;`). Department, job title and manager are stored as user attributes, declared in the realm's user profile (`user-profile.tf`), which Keycloak 24+ needs before it keeps any custom attribute.
 - **OAuth playground clients** (project 3), for the demo app at `app.gilbertobi.com` and `http://localhost:3000`:
   - `playground-vulnerable`: a public client, misconfigured on purpose (implicit flow, password grant, no PKCE, wildcard redirect URIs, any web origin). It is **off by default** and is turned on only while recording a demo with `-var playground_vulnerable_enabled=true`.
   - `playground-hardened`: the same app configured per the OAuth 2.0 Security BCP (RFC 9700). Confidential client, authorization code flow only, PKCE `S256`, exact redirect URIs, 5-minute access tokens. Read its secret with `terraform output -raw playground_hardened_client_secret`.
 
 - **One App clients** (project 2), for the demo app at `portal.gilbertobi.com` and `http://localhost:3001`: `one-app-oidc` (confidential, PKCE `S256`, flat `groups` and `roles` claims) and a SAML client with entity ID `https://portal.gilbertobi.com/saml/keycloak` (signed response and assertion, NameID = email, `groups` and `roles` attributes). `terraform output -raw one_app_env` prints the app's settings.
 
-To hire, move or remove someone, edit the CSV and run `terraform apply`. The CSV columns are `username,first,last,dept,title,manager,roles`.
+- **JML sync client** (project 1): `jml-sync`, a machine client (client credentials) with only `view-users` and `manage-users` on the realm. Its tokens carry `aud=https://scim.gilbertobi.com` and `scope=scim` (client scope `scim`). `terraform output -raw jml_env` prints the settings for [jml-scim](https://github.com/whitishbear/jml-scim).
 
-### First sign-in
+### Joiner, mover, leaver
 
-Every user starts with the same temporary password, taken from `TF_VAR_northwind_initial_password` in `.env`. Terraform sends it as a write-only value, so it never lands in state. Users must change it at first sign-in. To push a new starting password to every existing user, change the value and bump `northwind_initial_password_version`.
+`hr/employees.csv` is the HR feed. Columns: `username,first,last,dept,title,manager,roles,status`.
 
-Set-password email links, sent through Brevo SMTP, are planned for project 1 and will replace the shared starting password.
+| Event | Edit the CSV | After `terraform apply` |
+|-------|--------------|-------------------------|
+| Joiner | Add a row with `status` = `active` | New user with no password and the action "update password" |
+| Mover | Change `dept`, `title`, `manager` or `roles` | Groups, roles and attributes follow |
+| Leaver | Set `status` to `leaver` | User disabled, all groups and extra roles removed, account kept for audit (Okta: suspended, Entra ID: sign-in blocked, for pilot users) |
+| Delete | Remove the row (some time after leaving) | User deleted |
+
+Then the [JML sync](https://github.com/whitishbear/jml-scim) copies the change to the SCIM app, emails joiners and signs leavers out.
+
+### Welcome emails
+
+New Keycloak users get no password. The JML sync asks Keycloak to send each joiner a welcome email: Keycloak's "execute actions" email with a set-password link, reworded in `mail.tf`. The link works for 72 hours. Resend one with `npm run welcome -- <username>` in jml-scim.
+
+Mail goes out through Brevo's free SMTP relay (`smtp-relay.brevo.com:587`, STARTTLS) from `northwind-it@gilbertobi.com`. `gilbertobi.com` is an authenticated sender domain in Brevo (DKIM and SPF), and Cloudflare Email Routing catches every `<username>@gilbertobi.com`, so all Northwind mail lands in one inbox. The Brevo SMTP key is a write-only value: Terraform sends it to Keycloak and never stores it in state, so `TF_VAR_brevo_smtp_key` must be in `.env` for every plan. After rotating the key, bump `brevo_smtp_key_version`. Without `TF_VAR_brevo_smtp_login`, the realm applies without mail.
+
+Users created before project 1 keep the shared temporary password they were given (they must change it at first sign-in). Send any of them a welcome email instead with `npm run welcome -- <username>`.
 
 ## Okta and Entra ID
 
@@ -107,7 +123,7 @@ Set-password email links, sent through Brevo SMTP, are planned for project 1 and
 | Roles | Groups `nw-role-<role>` (Okta has no roles) | App roles on each app, assigned per user (group assignment needs P1) |
 | Project 2 apps | OIDC web app + SAML app, both assigned to `nw-role-employee` | OIDC app (with Graph `User.Read`, admin consented) + SAML enterprise app, assignment required |
 
-Pilot users start with the same temporary password as Keycloak users (`TF_VAR_northwind_initial_password`) and must change it at first sign-in. Unlike Keycloak, the Okta and Azure AD providers have no write-only password argument, so that temporary password is stored in the local Terraform state.
+Pilot users start with a shared temporary password (`TF_VAR_northwind_initial_password`) and must change it at first sign-in. Unlike Keycloak, the Okta and Azure AD providers have no write-only password argument, so that temporary password is stored in the local Terraform state.
 
 Credentials, all in `.env`:
 
@@ -133,7 +149,7 @@ iam-lab/
 ├── compose.yaml              # Postgres, Keycloak, cloudflared (profile "tunnel")
 ├── .env.example              # Placeholders only
 ├── hr/
-│   ├── employees.csv         # Synthetic HR feed: 50 Northwind employees
+│   ├── employees.csv         # Synthetic HR feed: 50 Northwind employees, with status (active/leaver)
 │   └── cloud-pilot.txt       # The 5 of them copied to Okta and Entra ID
 ├── postgres/
 │   └── init/                 # DB init scripts (empty for now)
@@ -141,7 +157,7 @@ iam-lab/
 │   ├── load-env.ps1          # Loads .env into the PowerShell session for Terraform
 │   └── entra-activate-saml-cert.ps1  # Run by terraform/entra
 └── terraform/
-    ├── keycloak/             # Realm, roles, groups, users, project 2 and 3 clients
+    ├── keycloak/             # Realm, mail, user profile, roles, groups, users, project 1-3 clients
     ├── okta/                 # Pilot users, groups, project 2 apps
     └── entra/                # Pilot users, groups, project 2 apps
 ```
@@ -166,7 +182,7 @@ Copy-Item .env.example .env   # then fill in your own values
    Without `--profile tunnel`, Keycloak still runs locally on `http://localhost:8080`.
 3. Sign in to the admin console with the bootstrap admin. Create a permanent admin, then delete the temporary one.
 4. In the `master` realm, create a confidential client `terraform` with only **Service accounts** enabled. Give its service account the `admin` role. Put its secret in `KEYCLOAK_CLIENT_SECRET`.
-5. Set `TF_VAR_northwind_initial_password` in `.env`, then load `.env` and apply:
+5. Optional: put your Brevo SMTP login and key in `.env` (`TF_VAR_brevo_smtp_login`, `TF_VAR_brevo_smtp_key`). Then load `.env` and apply:
 
    ```powershell
    .\scripts\load-env.ps1
@@ -189,7 +205,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 ## Secrets policy
 
 - **No secrets in Git.** Not in code, Terraform state, screenshots, or docs.
-- `.env` (which holds the tunnel token, the Terraform client secret and the users' starting password), `*.tfvars`, and Terraform state are git-ignored. Only `.env.example` (placeholders only) is committed.
+- `.env` (which holds the tunnel token, the Terraform client secret, the Brevo SMTP key and the pilot users' starting password), `*.tfvars`, and Terraform state are git-ignored. Only `.env.example` (placeholders only) is committed.
 - No tenant URLs, org IDs, or tenant IDs are committed. They are supplied through environment variables.
 - Terraform state stays local and git-ignored for now.
 - API tokens are scoped to the minimum needed and rotated after each project milestone.
@@ -202,7 +218,7 @@ This lab is designed to run for **$0/month** apart from the domain.
 - [x] Okta and Entra baseline in Terraform (pilot users, department groups, roles)
 - [x] Project 3: OAuth attack and defend ([oauth-playground](https://github.com/whitishbear/oauth-playground))
 - [x] Project 2: One app, three protocols ([one-app-three-protocols](https://github.com/whitishbear/one-app-three-protocols))
-- [ ] Project 1: JML with a custom SCIM server
+- [x] Project 1: JML with a custom SCIM server ([jml-scim](https://github.com/whitishbear/jml-scim))
 - [ ] Project 4: Zero trust API gateway
 - [ ] Project 5: Access review bot
 - [ ] Project 6: NHI monitoring
